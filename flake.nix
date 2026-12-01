@@ -3,8 +3,6 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    treefmt-nix.url = "github:numtide/treefmt-nix";
-    treefmt-nix.inputs.nixpkgs.follows = "nixpkgs";
     crane.url = "github:ipetkov/crane";
     # Pinned to the commit the remote.ssh_command patch applies to.
     # Patches in nix/patches are generated against this tag; see nix/update-herdr-patches.sh.
@@ -15,7 +13,6 @@
     {
       self,
       nixpkgs,
-      treefmt-nix,
       crane,
       herdr,
     }:
@@ -28,12 +25,29 @@
       inherit (nixpkgs) lib;
       forAllSystems = f: lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
 
-      treefmtEval = forAllSystems (
+      treefmt = forAllSystems (
         pkgs:
-        treefmt-nix.lib.evalModule pkgs {
-          projectRootFile = "flake.nix";
-          programs.nixfmt.enable = true;
-          programs.rustfmt.enable = true;
+        pkgs.treefmt.withConfig {
+          runtimeInputs = [
+            pkgs.nixfmt
+            pkgs.rustfmt
+          ];
+          settings.formatter = {
+            nixfmt = {
+              command = "nixfmt";
+              includes = [ "*.nix" ];
+            };
+            rustfmt = {
+              command = "rustfmt";
+              options = [
+                "--config"
+                "skip_children=true"
+                "--edition"
+                "2024"
+              ];
+              includes = [ "*.rs" ];
+            };
+          };
         }
       );
 
@@ -92,7 +106,7 @@
         with perSystem.${pkgs.stdenv.hostPlatform.system};
         {
           inherit workspace;
-          formatting = treefmtEval.${pkgs.stdenv.hostPlatform.system}.config.build.check self;
+          formatting = treefmt.${pkgs.stdenv.hostPlatform.system}.check self;
           clippy = craneLib.cargoClippy (
             commonArgs
             // {
@@ -137,8 +151,6 @@
         }
       );
 
-      formatter = forAllSystems (
-        pkgs: treefmtEval.${pkgs.stdenv.hostPlatform.system}.config.build.wrapper
-      );
+      formatter = treefmt;
     };
 }
